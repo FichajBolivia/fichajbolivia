@@ -1,19 +1,23 @@
 from fastapi import FastAPI, Request, Response
 import requests
 import os
+import time
 
 app = FastAPI()
 
-# Estas variables las configuraremos de forma segura en Render
 PAGE_ACCESS_TOKEN = os.getenv("PAGE_ACCESS_TOKEN")
-VERIFY_TOKEN = os.getenv("VERIFY_TOKEN", "mi_token_secreto_123")
+VERIFY_TOKEN = os.getenv("VERIFY_TOKEN", "PabloCalle123")
 
-# Ruta para mantener el servidor despierto con UptimeRobot
+# Memoria temporal para no repetir el saludo al mismo usuario
+# Guarda: { "id_usuario": timestamp_ultimo_saludo }
+ultimos_saludos = {}
+# Tiempo de espera antes de volver a saludar (en segundos). 7200 = 2 horas
+TIEMPO_COOLDOWN = 7200
+
 @app.get("/")
 def home():
-    return {"status": "Bot activo 24/7"}
+    return {"status": "Bot Ficha'J Bolivia activo 24/7"}
 
-# Verificación del Webhook que pide Meta
 @app.get("/webhook")
 async def verify_webhook(request: Request):
     params = request.query_params
@@ -25,7 +29,6 @@ async def verify_webhook(request: Request):
         return Response(content=challenge, media_type="text/plain")
     return Response(content="Token inválido", status_code=403)
 
-# Recepción de mensajes de Messenger
 @app.post("/webhook")
 async def receive_message(request: Request):
     data = await request.json()
@@ -33,21 +36,36 @@ async def receive_message(request: Request):
     if data.get("object") == "page":
         for entry in data.get("entry", []):
             for messaging_event in entry.get("messaging", []):
+                # Ignorar ecos (mensajes enviados por tu propia página)
+                if messaging_event.get("message", {}).get("is_echo"):
+                    continue
+
                 if "message" in messaging_event and "text" in messaging_event["message"]:
                     sender_id = messaging_event["sender"]["id"]
                     user_text = messaging_event["message"]["text"].lower()
+                    ahora = time.time()
 
-                    # Lógica básica de respuestas
-                    if "hola" in user_text:
-                        reply = "¡Hola! Soy tu asistente automático. Escribe 'info' o 'horario' para ayudarte."
-                    elif "info" in user_text:
-                        reply = "Aquí puedes poner la información principal de tu proyecto o servicio."
+                    # Verificar si ya saludamos a este usuario hace poco
+                    ultimo = ultimos_saludos.get(sender_id, 0)
+                    if ahora - ultimo > TIEMPO_COOLDOWN:
+                        reply = (
+                            "¡Hola! Gracias por comunicarte con Ficha'J Bolivia. "
+                            "Por favor espere un minuto para atenderlo."
+                        )
+                        send_messenger_message(sender_id, reply)
+                        ultimos_saludos[sender_id] = ahora
+
+                    # Respuestas rápidas opcionales (si el usuario pregunta algo puntual)
                     elif "horario" in user_text:
-                        reply = "Atendemos de lunes a viernes de 9:00 a 18:00."
-                    else:
-                        reply = f"Recibí tu mensaje: '{user_text}'. Escribe 'hola' para ver las opciones."
-
-                    send_messenger_message(sender_id, reply)
+                        send_messenger_message(
+                            sender_id,
+                            "Nuestro horario de atención es de lunes a viernes de 9:00 a 18:00."
+                        )
+                    elif "ubicacion" in user_text or "ubicación" in user_text or "direccion" in user_text:
+                        send_messenger_message(
+                            sender_id,
+                            "En un momento te enviamos nuestra ubicación exacta y cómo llegar."
+                        )
 
     return {"status": "ok"}
 
